@@ -403,6 +403,107 @@ for (const fileName of htmlFiles) {
     }
   }
 
+  if (fileName === "contact.html") {
+    // Keep the native form usable when the site's JavaScript cannot run.
+    const attributes = (raw) => {
+      const result = new Map();
+      for (const [, key, doubleQuoted, singleQuoted, bare] of raw.matchAll(
+        /([a-z][\w:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/gi,
+      )) {
+        const name = key.toLowerCase();
+        if (!result.has(name)) result.set(name, doubleQuoted ?? singleQuoted ?? bare ?? "");
+      }
+      return result;
+    };
+    const markup = html
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<(script|template)(?=[\s>])[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+    const forms = [...markup.matchAll(/<form(?=[\s>])((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/form\s*>/gi)]
+      .map((match) => ({
+        attrs: attributes(match[1]),
+        body: match[2],
+        start: match.index,
+        end: match.index + match[0].length,
+      }))
+      .filter(({ attrs }) =>
+        ["api/submit.php", "/api/submit.php"].includes(attrs.get("action")),
+      );
+    const heading = "contact.html: native contact form";
+    record(
+      forms.length === 1 && fs.existsSync(path.join(publicDir, "api/submit.php")),
+      heading + " must point to the local submission handler",
+    );
+    if (forms.length === 1) {
+      const { attrs, body, start, end } = forms[0];
+      record(
+        attrs.get("method")?.toLowerCase() === "post" && !attrs.has("novalidate"),
+        heading + " must submit by POST with browser validation",
+      );
+      const enctype = attrs.get("enctype")?.toLowerCase() ?? "application/x-www-form-urlencoded";
+      record(
+        ["application/x-www-form-urlencoded", "multipart/form-data"].includes(enctype),
+        heading + " must use an encoding PHP can read as form data",
+      );
+      // This fallback uses no disabled field groups. A fieldset can disable
+      // controls that have no disabled attribute of their own.
+      const ancestorFieldsets = [];
+      let disabledGroup = false;
+      for (const group of markup.matchAll(/<(\/?)fieldset(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+        if (group.index >= end) break;
+        const opening = !group[1];
+        const disabled = opening && attributes(group[2]).has("disabled");
+        if (group.index < start) {
+          if (opening) ancestorFieldsets.push(disabled);
+          else ancestorFieldsets.pop();
+        } else if (disabled) {
+          disabledGroup = true;
+          break;
+        }
+      }
+      record(
+        !disabledGroup && !ancestorFieldsets.includes(true),
+        heading + " cannot be inside or contain a disabled fieldset",
+      );
+      const controls = Array.from(
+        body.matchAll(/<(input|select|textarea|button)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi),
+        ([, tag, raw]) => ({ tag: tag.toLowerCase(), attrs: attributes(raw) }),
+      );
+      const fields = [
+        ["name", "input", "text"],
+        ["contactMethod", "select"],
+        ["contactValue", "input", "text"],
+        ["projectType", "select"],
+        ["message", "textarea"],
+        ["personalDataConsent", "input", "checkbox"],
+      ];
+      for (const [name, tag, type] of fields) {
+        const matches = controls.filter(({ attrs }) => attrs.get("name") === name);
+        const field = matches[0];
+        record(
+          matches.length === 1 &&
+            field.tag === tag &&
+            (!type || (field.attrs.get("type") ?? "text").toLowerCase() === type) &&
+            field.attrs.has("required") &&
+            !field.attrs.has("disabled") &&
+            !field.attrs.has("form") &&
+            (name !== "personalDataConsent" || !field.attrs.has("checked")),
+          heading + " requires an enabled " + name + " field" +
+            (name === "personalDataConsent" ? " that is not preselected" : ""),
+        );
+      }
+      record(
+        controls.some(({ tag, attrs }) =>
+          (tag === "button" || tag === "input") &&
+          (attrs.get("type") ?? (tag === "button" ? "submit" : "text")).toLowerCase() === "submit" &&
+          !["disabled", "form", "formaction", "formmethod", "formenctype", "formnovalidate"].some(
+            (key) => attrs.has(key),
+          ),
+        ),
+        heading + " must have a usable submit control",
+      );
+    }
+  }
+
   if (fileName === "materials.html") {
     for (const link of materialArticlePages) {
       record(
