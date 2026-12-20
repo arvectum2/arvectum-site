@@ -204,8 +204,8 @@ if ($website !== '') {
     redirect_to('/thank-you.html');
 }
 
-$isOtherMethod = in_array(mb_strtolower($contactMethod), ['other', 'другое'], true) || $contactMethodOther !== '';
-$resolvedMethod = $contactMethodOther !== '' ? $contactMethodOther : $contactMethod;
+$isOtherMethod = in_array(mb_strtolower($contactMethod), ['other', 'другое'], true);
+$resolvedMethod = $isOtherMethod && $contactMethodOther !== '' ? $contactMethodOther : $contactMethod;
 
 if ($contact === '' && $resolvedMethod !== '' && $contactValue !== '') {
     $contact = $resolvedMethod . ': ' . $contactValue;
